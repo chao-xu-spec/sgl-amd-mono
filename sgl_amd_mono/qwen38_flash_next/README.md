@@ -18,9 +18,8 @@ GPU: gfx950 (MI355X), TP 1 only. The stages below describe the Quark checkpoint
 `amd/Qwen3.8-Flash-Next-Quark-MXFP4-AttnFP8-PLEFP8` (up to 8 requests).
 `Qwen/Qwen3.8-Flash-Next-FP8` uses the same schedule at up to 4 requests:
 GDN/QSA linears are BF16 (`stage_in_proj` also computes GDN b/a), the MoE
-quantizes activations in groups of 128 and sums scaled f32 partials, the out
-projections stage their BF16 input in K parts above 8 rows, and batches of 2-4
-requests run the request-parallel GDN core (below). Both
+quantizes activations in groups of 128 and sums scaled f32 partials, and the GDN
+out projection stages its BF16 input in 2 K parts above 8 rows. Both
 formats use BF16 KV, the FP8 PLE table and AITER shared-expert fusion.
 
 | file | contents |
@@ -73,9 +72,6 @@ combine-gate partials.
    token on the request's state held in registers. After every token it writes the state and the conv window into
    SGLang's verify scratch (`intermediate_ssm`, `intermediate_conv_window`, row r, step j), which SGLang's accept
    step commits from. Output `og = o * w * sigmoid(z)` with its sum-of-squares and max-|og| partials.
-   With block FP8, a batch of 2-4 requests runs `stage_core_rpar` instead: one task per (request, value head,
-   V-row split), 2 splits at 2 requests and 1 at 3-4, so each CTA runs one request's chain of L tokens and the
-   requests' chains run side by side on different CTAs (at most 192 CTAs) rather than one after another.
 3. `stage_out_proj`: gated RMS norm, per-row FP8 quantization (scale from the max-|og| partials), W8A8 `out_proj`,
    then the HC combine into the 4 residual branches.
 
